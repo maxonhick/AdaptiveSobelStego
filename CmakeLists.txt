@@ -9,6 +9,7 @@ include_directories(include)
 
 set(SOURCES
     src/PayloadProtocol.cpp
+    src/BitStream.cpp
 )
 
 add_executable(${PROJECT_NAME} ${SOURCES}

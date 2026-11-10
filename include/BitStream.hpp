@@ -4,6 +4,7 @@
 #include <span>
 #include <stdexcept>
 
+namespace stego {
 class BitWriter {
 public:
     explicit BitWriter(std::span<const uint8_t> data);
@@ -34,3 +35,5 @@ private:
     uint8_t bit_count_ = 0;
     size_t total_bits_ = 0;
 };
+
+}
