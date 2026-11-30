@@ -10,6 +10,7 @@ include_directories(include)
 set(SOURCES
     src/PayloadProtocol.cpp
     src/BitStream.cpp
+    src/GradientAnalyzer.cpp
 )
 
 add_executable(${PROJECT_NAME} ${SOURCES}

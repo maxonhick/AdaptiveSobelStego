@@ -2,11 +2,12 @@
 #include <cstdint>
 #include <vector>
 
+namespace stego {
 struct PixelCapacity {
     uint32_t x;
     uint32_t y;
     uint8_t channel;   // 0 (B), 1 (G), 2 (R)
-    uint8_t bit_depth; // 0 (skip), 1, 2, or 3 bits
+    uint8_t bit_depth; // 0 (skip), 1, or 2 bits
 };
 
 struct Thresholds {
@@ -36,6 +37,8 @@ private:
     float computeMSBSobelGradient(
         const uint8_t* data, 
         int x, int y, int ch, 
-        int width, int height, int step
+        int width, int step
     );
 };
+
+}
