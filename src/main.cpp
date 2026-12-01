@@ -236,6 +236,29 @@ void testEmbedRejectsFlatField() {
     assert(!ok);
 }
 
+void testMixedDepthTailRoundtrip() {
+    const int width = 64, height = 64, channels = 1;
+    std::vector<uint8_t> image(static_cast<size_t>(width * height));
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            uint8_t value = 0;
+            if (x >= 24 && x < 40) value = 12;
+            if (x >= 40) value = 255;
+            image[static_cast<size_t>(y * width + x)] = value;
+        }
+    }
+
+    const uint64_t key = 2;
+    std::string secret = "edge";
+    assert(stego::StegoEngine::embed(
+        image.data(), width, height, channels, asBytes(secret), key));
+
+    std::vector<uint8_t> extracted;
+    assert(stego::StegoEngine::extract(
+        image.data(), width, height, channels, extracted, key));
+    assert(std::string(extracted.begin(), extracted.end()) == secret);
+}
+
 int main() {
     test_payload_protocol();
     std::cout << "SUCCESS: Payload protocol test passed\n\n";
@@ -248,7 +271,8 @@ int main() {
     testMsbRemovesStrongEdges();
     std::cout << "SUCCESS: MSB removes strong edges test passed\n";
     testMidRangeCheck();
-    std::cout << "SUCCESS: Mid range check test passed\n\n";
+    std::cout << "SUCCESS: Mid range check test passed\n";
+    std::cout << "\n";
 
     testEmbedRoundtrip();
     std::cout << "SUCCESS: Embed roundtrip test passed\n";
@@ -259,7 +283,10 @@ int main() {
     testEmbedKeepsCapacityMap();
     std::cout << "SUCCESS: Embed keeps capacity map test passed\n";
     testEmbedRejectsFlatField();
-    std::cout << "SUCCESS: Embed rejects flat field test passed\n\n";
+    std::cout << "SUCCESS: Embed rejects flat field test passed\n";
+    testMixedDepthTailRoundtrip();
+    std::cout << "SUCCESS: Mixed depth tail roundtrip test passed\n";
+    std::cout << "\n";
 
     std::cout << "SUCCESS: All tests passed\n";
     return 0;

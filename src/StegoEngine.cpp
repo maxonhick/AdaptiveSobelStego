@@ -1,4 +1,5 @@
 #include "StegoEngine.hpp"
+#include "PayloadProtocol.hpp"
 
 namespace stego {
 
@@ -54,9 +55,40 @@ bool StegoEngine::extract(
 
     BitReader reader;
 
+    size_t bits_needed = 16 * 8;
+    bool found_payload = false;
     for (const auto& pixel : capacity_map) {
         uint8_t channel_val = image_data[pixel.y * width * channels + pixel.x * channels + pixel.channel];
-        reader.readBits(channel_val, pixel.bit_depth);
+        uint8_t actual_k = static_cast<uint8_t>(std::min<size_t>(pixel.bit_depth, bits_needed));
+        reader.readBits(channel_val, actual_k);
+        bits_needed -= actual_k;
+        if (bits_needed == 0 && !found_payload) {
+            auto payload = reader.getBytes();
+            if (payload.size() < sizeof(StegoHeader)) {
+                return false;
+            }
+        
+            StegoHeader header;
+            std::memcpy(&header, payload.data(), sizeof(StegoHeader));
+
+            if (header.magic != 0x53544547) {
+                return false;
+            }
+
+            uint32_t expected_header_crc = PayloadProtocol::computeCRC32(std::span<const uint8_t>(
+                payload.data(), sizeof(StegoHeader) - sizeof(header.header_crc)
+            ));
+
+            if (expected_header_crc != header.header_crc) {
+                return false;
+            }
+
+            found_payload = true;
+            bits_needed = static_cast<size_t>(header.payload_len) * 8;
+        }
+        if (found_payload && bits_needed == 0) {
+            break;
+        }
     }
 
     return PayloadProtocol::unpack(reader.getBytes(), extracted_payload);
