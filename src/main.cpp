@@ -7,6 +7,7 @@
 #include "BitStream.hpp"
 #include "PayloadProtocol.hpp"
 #include "GradientAnalyzer.hpp"
+#include "StegoEngine.hpp"
 
 void test_payload_protocol() {
     std::string secret = "Sobel Stego Test Payload AND BitStream 2026!";
@@ -59,6 +60,7 @@ static size_t countDepth(const std::vector<stego::PixelCapacity>& map, uint8_t d
         return p.bit_depth == depth;
     });
 }
+
 static bool sameMap(const std::vector<stego::PixelCapacity>& a, const std::vector<stego::PixelCapacity>& b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i) {
@@ -157,12 +159,108 @@ void testMidRangeCheck() {
     assert(countDepth(map, 1) > 0);
 }
 
+static std::vector<uint8_t> makeStep(int width, int height) {
+    std::vector<uint8_t> image(static_cast<size_t>(width * height));
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            image[static_cast<size_t>(y * width + x)] = (x < width / 2) ? 0 : 255;
+    return image;
+}
+
+static std::span<const uint8_t> asBytes(const std::string& s) {
+    return {reinterpret_cast<const uint8_t*>(s.data()), s.size()};
+}
+
+void testEmbedRoundtrip() {
+    const int width = 64, height = 64, channels = 1;
+    auto image = makeStep(width, height);
+    const uint64_t key = 0xA11CEULL;
+    std::string secret = "edge";
+
+    bool ok = stego::StegoEngine::embed(
+        image.data(), width, height, channels, asBytes(secret), key);
+    assert(ok);
+
+    std::vector<uint8_t> extracted;
+    bool got = stego::StegoEngine::extract(
+        image.data(), width, height, channels, extracted, key);
+    assert(got);
+    assert(std::string(extracted.begin(), extracted.end()) == secret);
+}
+
+void testExtractRejectsWrongKey() {
+    const int width = 64, height = 64, channels = 1;
+    auto image = makeStep(width, height);
+    const uint64_t key = 0xA11CEULL;
+    std::string secret = "edge";
+
+    assert(stego::StegoEngine::embed(
+        image.data(), width, height, channels, asBytes(secret), key));
+
+    std::vector<uint8_t> extracted;
+    assert(!stego::StegoEngine::extract(
+        image.data(), width, height, channels, extracted, key + 1));
+}
+
+void testEmbedRejectsOversizedPayload() {
+    const int width = 64, height = 64, channels = 1;
+    auto image = makeStep(width, height);
+    auto original = image;
+    std::string secret(300, 'x');
+
+    bool ok = stego::StegoEngine::embed(
+        image.data(), width, height, channels, asBytes(secret), 0xA11CEULL);
+    assert(!ok);
+    assert(image == original);
+}
+
+void testEmbedKeepsCapacityMap() {
+    const int width = 64, height = 64, channels = 1;
+    auto image = makeStep(width, height);
+    stego::GradientAnalyzer analyzer;
+    auto before = analyzer.buildCapacityMap(image.data(), width, height, channels);
+
+    assert(stego::StegoEngine::embed(
+        image.data(), width, height, channels, asBytes(std::string("edge")), 0xA11CEULL));
+
+    auto after = analyzer.buildCapacityMap(image.data(), width, height, channels);
+    assert(sameMap(before, after));
+}
+
+void testEmbedRejectsFlatField() {
+    const int width = 64, height = 64, channels = 1;
+    std::vector<uint8_t> image(static_cast<size_t>(width * height), 128);
+
+    bool ok = stego::StegoEngine::embed(
+        image.data(), width, height, channels, asBytes(std::string("edge")), 0xA11CEULL);
+    assert(!ok);
+}
+
 int main() {
     test_payload_protocol();
+    std::cout << "SUCCESS: Payload protocol test passed\n\n";
     testFlatField();
+    std::cout << "SUCCESS: Flat field test passed\n";
     testStepEdge();
+    std::cout << "SUCCESS: Step edge test passed\n";
     testLsDoesNotChangeMap();
+    std::cout << "SUCCESS: LS does not change map test passed\n";
     testMsbRemovesStrongEdges();
+    std::cout << "SUCCESS: MSB removes strong edges test passed\n";
     testMidRangeCheck();
+    std::cout << "SUCCESS: Mid range check test passed\n\n";
+
+    testEmbedRoundtrip();
+    std::cout << "SUCCESS: Embed roundtrip test passed\n";
+    testExtractRejectsWrongKey();
+    std::cout << "SUCCESS: Extract rejects wrong key test passed\n";
+    testEmbedRejectsOversizedPayload();
+    std::cout << "SUCCESS: Embed rejects oversized payload test passed\n";
+    testEmbedKeepsCapacityMap();
+    std::cout << "SUCCESS: Embed keeps capacity map test passed\n";
+    testEmbedRejectsFlatField();
+    std::cout << "SUCCESS: Embed rejects flat field test passed\n\n";
+
+    std::cout << "SUCCESS: All tests passed\n";
     return 0;
 }

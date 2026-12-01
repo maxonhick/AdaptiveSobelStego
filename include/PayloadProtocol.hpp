@@ -4,6 +4,7 @@
 #include <span>
 
 namespace stego {
+
 #pragma pack(push, 1)
 struct StegoHeader {
     uint32_t magic;      // 0x53544547 ("STEG") — a sign of the presence of a container

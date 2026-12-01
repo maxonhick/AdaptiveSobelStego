@@ -4,6 +4,7 @@
 #include <cstring>
 
 namespace stego {
+    
 namespace {
     constexpr std::array<uint32_t, 256> GenerateCRC32Table() {
         std::array<uint32_t, 256> table{};

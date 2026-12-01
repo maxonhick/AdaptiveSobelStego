@@ -3,6 +3,10 @@
 #include "PayloadProtocol.hpp"
 #include "BitStream.hpp"
 #include <string>
+#include <algorithm>
+#include <random>
+
+namespace stego {
 
 class StegoEngine {
 public:
@@ -24,3 +28,5 @@ public:
         const Thresholds& thresholds = {}
     );
 };
+
+}
