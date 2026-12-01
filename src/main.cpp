@@ -3,7 +3,12 @@
 #include <string>
 #include <cassert>
 #include <algorithm>
+#include <stdexcept>
 
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image.h"
+#include "stb_image_write.h"
 #include "BitStream.hpp"
 #include "PayloadProtocol.hpp"
 #include "GradientAnalyzer.hpp"
@@ -259,35 +264,152 @@ void testMixedDepthTailRoundtrip() {
     assert(std::string(extracted.begin(), extracted.end()) == secret);
 }
 
-int main() {
-    test_payload_protocol();
-    std::cout << "SUCCESS: Payload protocol test passed\n\n";
-    testFlatField();
-    std::cout << "SUCCESS: Flat field test passed\n";
-    testStepEdge();
-    std::cout << "SUCCESS: Step edge test passed\n";
-    testLsDoesNotChangeMap();
-    std::cout << "SUCCESS: LS does not change map test passed\n";
-    testMsbRemovesStrongEdges();
-    std::cout << "SUCCESS: MSB removes strong edges test passed\n";
-    testMidRangeCheck();
-    std::cout << "SUCCESS: Mid range check test passed\n";
-    std::cout << "\n";
+void testEmbedRoundtripSentence() {
+    const int width = 128, height = 128, channels = 1;
+    auto image = makeStep(width, height);
+    const uint64_t key = 660942ULL;
+    std::string secret = "Hello, world. Sobel hides this note.";
 
-    testEmbedRoundtrip();
-    std::cout << "SUCCESS: Embed roundtrip test passed\n";
-    testExtractRejectsWrongKey();
-    std::cout << "SUCCESS: Extract rejects wrong key test passed\n";
-    testEmbedRejectsOversizedPayload();
-    std::cout << "SUCCESS: Embed rejects oversized payload test passed\n";
-    testEmbedKeepsCapacityMap();
-    std::cout << "SUCCESS: Embed keeps capacity map test passed\n";
-    testEmbedRejectsFlatField();
-    std::cout << "SUCCESS: Embed rejects flat field test passed\n";
-    testMixedDepthTailRoundtrip();
-    std::cout << "SUCCESS: Mixed depth tail roundtrip test passed\n";
-    std::cout << "\n";
+    assert(stego::StegoEngine::embed(
+        image.data(), width, height, channels, asBytes(secret), key));
 
-    std::cout << "SUCCESS: All tests passed\n";
-    return 0;
+    std::vector<uint8_t> extracted;
+    assert(stego::StegoEngine::extract(
+        image.data(), width, height, channels, extracted, key));
+    assert(std::string(extracted.begin(), extracted.end()) == secret);
+}
+
+static void printUsage(const char* program) {
+    std::cerr << "Usage:\n"
+              << "  " << program << "\n"
+              << "      run the built-in tests\n"
+              << "  " << program << " embed <input.png> <output.png> <text...> <key>\n"
+              << "      words of the text are joined by spaces; the last argument is the key\n"
+              << "  " << program << " extract <input.png> <key>\n"
+              << "Example:\n"
+              << "  " << program << " embed input.png out.png Hello, world 660942\n"
+              << "  " << program << " extract out.png 660942\n";
+}
+
+static bool parseKey(const char* text, unsigned long long& key) {
+    try {
+        key = std::stoull(text, nullptr, 0);
+        return true;
+    } catch (const std::exception&) {
+        std::cerr << "ERROR: key must be an unsigned integer\n";
+        return false;
+    }
+}
+
+int main(int argc, char* argv[]) {
+    switch (argc) {
+        case 1: {
+            test_payload_protocol();
+            std::cout << "SUCCESS: Payload protocol test passed\n\n";
+            testFlatField();
+            std::cout << "SUCCESS: Flat field test passed\n";
+            testStepEdge();
+            std::cout << "SUCCESS: Step edge test passed\n";
+            testLsDoesNotChangeMap();
+            std::cout << "SUCCESS: LS does not change map test passed\n";
+            testMsbRemovesStrongEdges();
+            std::cout << "SUCCESS: MSB removes strong edges test passed\n";
+            testMidRangeCheck();
+            std::cout << "SUCCESS: Mid range check test passed\n";
+            std::cout << "\n";
+
+            testEmbedRoundtrip();
+            std::cout << "SUCCESS: Embed roundtrip test passed\n";
+            testExtractRejectsWrongKey();
+            std::cout << "SUCCESS: Extract rejects wrong key test passed\n";
+            testEmbedRejectsOversizedPayload();
+            std::cout << "SUCCESS: Embed rejects oversized payload test passed\n";
+            testEmbedKeepsCapacityMap();
+            std::cout << "SUCCESS: Embed keeps capacity map test passed\n";
+            testEmbedRejectsFlatField();
+            std::cout << "SUCCESS: Embed rejects flat field test passed\n";
+            testMixedDepthTailRoundtrip();
+            std::cout << "SUCCESS: Mixed depth tail roundtrip test passed\n";
+            testEmbedRoundtripSentence();
+            std::cout << "SUCCESS: Embed roundtrip sentence test passed\n";
+            std::cout << "\n";
+
+            std::cout << "SUCCESS: All tests passed\n";
+            return 0;
+        }
+        default:
+            break;
+    }
+
+    std::string command = argv[1];
+    if (command == "extract" && argc == 4) {
+        unsigned long long key = 0;
+        if (!parseKey(argv[3], key)) {
+            printUsage(argv[0]);
+            return 1;
+        }
+
+        int width = 0;
+        int height = 0;
+        int file_channels = 0;
+        const int channels = 3;
+        unsigned char* image_data = stbi_load(argv[2], &width, &height, &file_channels, channels);
+        if (image_data == nullptr) {
+            std::cerr << "ERROR: Failed to load image\n";
+            return 1;
+        }
+
+        std::vector<uint8_t> extracted;
+        bool ok = stego::StegoEngine::extract(image_data, width, height, channels, extracted, key);
+        stbi_image_free(image_data);
+
+        if (!ok) {
+            std::cerr << "ERROR: Failed to extract payload\n";
+            return 1;
+        }
+        std::cout << std::string(extracted.begin(), extracted.end()) << "\n";
+        return 0;
+    }
+
+    if (command == "embed" && argc >= 6) {
+        unsigned long long key = 0;
+        if (!parseKey(argv[argc - 1], key)) {
+            printUsage(argv[0]);
+            return 1;
+        }
+
+        std::string text = argv[4];
+        for (int i = 5; i < argc - 1; ++i) {
+            text.push_back(' ');
+            text += argv[i];
+        }
+
+        int width = 0;
+        int height = 0;
+        int file_channels = 0;
+        unsigned char* image_data = stbi_load(argv[2], &width, &height, &file_channels, 3);
+        if (image_data == nullptr) {
+            std::cerr << "ERROR: Failed to load image\n";
+            return 1;
+        }
+
+        bool ok = stego::StegoEngine::embed(image_data, width, height, 3, asBytes(text), key);
+        if (!ok) {
+            std::cerr << "ERROR: Failed to embed payload\n";
+            stbi_image_free(image_data);
+            return 1;
+        }
+        if (!stbi_write_png(argv[3], width, height, 3, image_data, width * 3)) {
+            std::cerr << "ERROR: Failed to save image\n";
+            std::cerr << "[" << argv[3] << "] " << stbi_failure_reason() << "\n";
+            stbi_image_free(image_data);
+            return 1;
+        }
+        stbi_image_free(image_data);
+        return 0;
+    }
+
+    std::cerr << "ERROR: Invalid command\n";
+    printUsage(argv[0]);
+    return 1;
 }

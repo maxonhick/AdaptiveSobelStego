@@ -15,7 +15,10 @@ set(SOURCES
 
 add_executable(${PROJECT_NAME} ${SOURCES}
     src/main.cpp
-    src/StegoEngine.cpp)
+    src/StegoEngine.cpp
+)
+
+target_include_directories(${PROJECT_NAME} PRIVATE third_party)
 
 if(MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE /W4)

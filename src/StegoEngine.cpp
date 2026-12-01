@@ -55,14 +55,21 @@ bool StegoEngine::extract(
 
     BitReader reader;
 
-    size_t bits_needed = 16 * 8;
-    bool found_payload = false;
+    size_t target = 16 * 8;
+    size_t got = 0;
+    bool parsed = false;
+
     for (const auto& pixel : capacity_map) {
-        uint8_t channel_val = image_data[pixel.y * width * channels + pixel.x * channels + pixel.channel];
-        uint8_t actual_k = static_cast<uint8_t>(std::min<size_t>(pixel.bit_depth, bits_needed));
-        reader.readBits(channel_val, actual_k);
-        bits_needed -= actual_k;
-        if (bits_needed == 0 && !found_payload) {
+        uint8_t actual_k = pixel.bit_depth;
+        if (parsed) {
+            actual_k = static_cast<uint8_t>(std::min<size_t>(pixel.bit_depth, target - got));
+        }
+
+        size_t index = (static_cast<size_t>(pixel.y) * width + pixel.x) * channels + pixel.channel;
+        reader.readBits(image_data[index], actual_k);
+        got += actual_k;
+
+        if (!parsed && got >= 16 * 8) {
             auto payload = reader.getBytes();
             if (payload.size() < sizeof(StegoHeader)) {
                 return false;
@@ -83,12 +90,12 @@ bool StegoEngine::extract(
                 return false;
             }
 
-            found_payload = true;
-            bits_needed = static_cast<size_t>(header.payload_len) * 8;
+            if (!parsed && got >= 16 * 8) {
+                parsed = true;
+                target = 16 * 8 + static_cast<size_t>(header.payload_len) * 8;
+            }
         }
-        if (found_payload && bits_needed == 0) {
-            break;
-        }
+        if (parsed && got >= target) break;
     }
 
     return PayloadProtocol::unpack(reader.getBytes(), extracted_payload);
