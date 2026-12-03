@@ -41,6 +41,7 @@ public:
         const uint8_t* image_data,
         int width,
         int height,
-        int channel
+        int channel,
+        int channels
     );
 };

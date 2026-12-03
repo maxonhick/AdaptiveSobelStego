@@ -3,6 +3,8 @@
 #include <string>
 #include <cassert>
 #include <algorithm>
+#include <cmath>
+#include <random>
 #include <stdexcept>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -13,6 +15,7 @@
 #include "PayloadProtocol.hpp"
 #include "GradientAnalyzer.hpp"
 #include "StegoEngine.hpp"
+#include "Metrics.hpp"
 
 void test_payload_protocol() {
     std::string secret = "Sobel Stego Test Payload AND BitStream 2026!";
@@ -264,6 +267,67 @@ void testMixedDepthTailRoundtrip() {
     assert(std::string(extracted.begin(), extracted.end()) == secret);
 }
 
+void testMetricsIdenticalImages() {
+    const int width = 32, height = 32, channels = 1;
+    std::vector<uint8_t> image(static_cast<size_t>(width * height), 128);
+
+    QualityMetrics metrics = Metrics::evaluate(
+        image.data(), image.data(), width, height, channels);
+
+    assert(metrics.mse == 0.0);
+    assert(std::isinf(metrics.psnr));
+    assert(metrics.ssim > 0.99);
+}
+
+void testMetricsSingleBitFlip() {
+    const int width = 32, height = 32;
+    std::vector<uint8_t> original(static_cast<size_t>(width * height), 128);
+    std::vector<uint8_t> stego = original;
+    stego[0] = static_cast<uint8_t>(stego[0] ^ 1);
+
+    double mse = Metrics::calculateMSE(original.data(), stego.data(), original.size());
+    double psnr = Metrics::calculatePSNR(mse);
+
+    assert(mse < 0.01);
+    assert(psnr > 60.0);
+}
+
+void testMetricsChiSquare() {
+    const int width = 32, height = 32, channels = 1;
+    std::vector<uint8_t> gradient(static_cast<size_t>(width * height));
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            gradient[static_cast<size_t>(y * width + x)] = static_cast<uint8_t>(x);
+        }
+    }
+
+    std::mt19937_64 rng(1);
+    std::uniform_int_distribution<int> bit(0, 1);
+    auto randomizeLsb = [&rng, &bit](std::vector<uint8_t>& image) {
+        for (uint8_t& byte : image) {
+            byte = static_cast<uint8_t>((byte & 0xFE) | bit(rng));
+        }
+    };
+
+    std::vector<uint8_t> noisy = gradient;
+    randomizeLsb(noisy);
+    double clean_chi = Metrics::chiSquareTest(gradient.data(), width, height, 0, channels);
+    double noisy_chi = Metrics::chiSquareTest(noisy.data(), width, height, 0, channels);
+    assert(noisy_chi > clean_chi);
+
+    const int step_width = 64, step_height = 64;
+    auto step = makeStep(step_width, step_height);
+    auto stego = step;
+    assert(stego::StegoEngine::embed(
+        stego.data(), step_width, step_height, 1, asBytes(std::string("edge")), 660942ULL));
+
+    auto scrambled = step;
+    randomizeLsb(scrambled);
+    double stego_chi = Metrics::chiSquareTest(stego.data(), step_width, step_height, 0, 1);
+    double scrambled_chi = Metrics::chiSquareTest(scrambled.data(), step_width, step_height, 0, 1);
+    assert(scrambled_chi < stego_chi);
+}
+
 void testEmbedRoundtripSentence() {
     const int width = 128, height = 128, channels = 1;
     auto image = makeStep(width, height);
@@ -332,6 +396,14 @@ int main(int argc, char* argv[]) {
             std::cout << "SUCCESS: Mixed depth tail roundtrip test passed\n";
             testEmbedRoundtripSentence();
             std::cout << "SUCCESS: Embed roundtrip sentence test passed\n";
+            std::cout << "\n";
+
+            testMetricsIdenticalImages();
+            std::cout << "SUCCESS: Identical images metrics test passed\n";
+            testMetricsSingleBitFlip();
+            std::cout << "SUCCESS: Single bit flip metrics test passed\n";
+            testMetricsChiSquare();
+            std::cout << "SUCCESS: Chi-square metrics test passed\n";
             std::cout << "\n";
 
             std::cout << "SUCCESS: All tests passed\n";

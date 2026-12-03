@@ -11,6 +11,7 @@ set(SOURCES
     src/PayloadProtocol.cpp
     src/BitStream.cpp
     src/GradientAnalyzer.cpp
+    src/Metrics.cpp
 )
 
 add_executable(${PROJECT_NAME} ${SOURCES}
