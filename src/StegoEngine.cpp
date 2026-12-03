@@ -101,4 +101,83 @@ bool StegoEngine::extract(
     return PayloadProtocol::unpack(reader.getBytes(), extracted_payload);
 }
 
+bool StegoEngine::embedSequentialLsb(
+    uint8_t* image_data,
+    int width, int height, int channels,
+    std::span<const uint8_t> payload
+) {
+    auto packed = PayloadProtocol::pack(payload);
+    if (packed.size() * 8 > width * height * channels) {
+        return false;
+    }
+    
+    auto writer = BitWriter(packed);
+    size_t index = 0;
+    for (int y = 0; y < height; y++) {
+        if (!writer.hasMoreBits()) break;
+
+        for (int x = 0; x < width; x++) {
+            if (!writer.hasMoreBits()) break;
+
+            for (int c = 0; c < channels; c++) {
+                if (!writer.hasMoreBits()) break;
+                index = (y * width + x) * channels + c;
+                image_data[index] = writer.writeBits(image_data[index], 1);
+            }
+        }
+    }
+
+    return !writer.hasMoreBits();
+}
+
+bool StegoEngine::extractSequentialLsb(
+    const uint8_t* image_data,
+    int width, int height, int channels,
+    std::vector<uint8_t>& extracted_payload
+) {
+    BitReader reader;
+    size_t index = 0;
+    size_t got = 0;
+    size_t target = 16 * 8;
+    bool parsed = false;
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            for (int c = 0; c < channels; c++) {
+                index = (y * width + x) * channels + c;
+                reader.readBits(image_data[index], 1);
+                got++;
+                if (!parsed && got >= 16 * 8) {
+                    auto payload = reader.getBytes();
+                    if (payload.size() < sizeof(StegoHeader)) {
+                        return false;
+                    }
+
+                    StegoHeader header;
+                    std::memcpy(&header, payload.data(), sizeof(StegoHeader));
+
+                    if (header.magic != 0x53544547) {
+                        return false;
+                    }
+                    
+                    uint32_t expected_header_crc = PayloadProtocol::computeCRC32(std::span<const uint8_t>(
+                        payload.data(), sizeof(StegoHeader) - sizeof(header.header_crc)
+                    ));
+
+                    if (expected_header_crc != header.header_crc) {
+                        return false;
+                    }
+                    
+                    parsed = true;
+                    target = 16 * 8 + static_cast<size_t>(header.payload_len) * 8;
+                }
+                if (parsed && got >= target) break;
+            }
+            if (parsed && got >= target) break;
+        }
+        if (parsed && got >= target) break;
+    }
+
+    return PayloadProtocol::unpack(reader.getBytes(), extracted_payload);
+}
+
 }

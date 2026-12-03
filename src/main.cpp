@@ -365,52 +365,110 @@ static bool parseKey(const char* text, unsigned long long& key) {
     }
 }
 
-int main(int argc, char* argv[]) {
-    switch (argc) {
-        case 1: {
-            test_payload_protocol();
-            std::cout << "SUCCESS: Payload protocol test passed\n\n";
-            testFlatField();
-            std::cout << "SUCCESS: Flat field test passed\n";
-            testStepEdge();
-            std::cout << "SUCCESS: Step edge test passed\n";
-            testLsDoesNotChangeMap();
-            std::cout << "SUCCESS: LS does not change map test passed\n";
-            testMsbRemovesStrongEdges();
-            std::cout << "SUCCESS: MSB removes strong edges test passed\n";
-            testMidRangeCheck();
-            std::cout << "SUCCESS: Mid range check test passed\n";
-            std::cout << "\n";
+void testSequentialLsbRoundtrip() {
+    const int width = 32, height = 32, channels = 1;
+    std::vector<uint8_t> image(static_cast<size_t>(width * height), 128);
 
-            testEmbedRoundtrip();
-            std::cout << "SUCCESS: Embed roundtrip test passed\n";
-            testExtractRejectsWrongKey();
-            std::cout << "SUCCESS: Extract rejects wrong key test passed\n";
-            testEmbedRejectsOversizedPayload();
-            std::cout << "SUCCESS: Embed rejects oversized payload test passed\n";
-            testEmbedKeepsCapacityMap();
-            std::cout << "SUCCESS: Embed keeps capacity map test passed\n";
-            testEmbedRejectsFlatField();
-            std::cout << "SUCCESS: Embed rejects flat field test passed\n";
-            testMixedDepthTailRoundtrip();
-            std::cout << "SUCCESS: Mixed depth tail roundtrip test passed\n";
-            testEmbedRoundtripSentence();
-            std::cout << "SUCCESS: Embed roundtrip sentence test passed\n";
-            std::cout << "\n";
+    std::string secret = "edge";
+    assert(stego::StegoEngine::embedSequentialLsb(image.data(), width, height, channels, asBytes(secret)));
+    std::vector<uint8_t> extracted;
+    assert(stego::StegoEngine::extractSequentialLsb(image.data(), width, height, channels, extracted));
+    assert(std::string(extracted.begin(), extracted.end()) == secret);
+    image = std::vector<uint8_t>(static_cast<size_t>(width * height), 128);
+    bool ok = stego::StegoEngine::embed(
+        image.data(), width, height, channels, asBytes(std::string("edge")), 0xA11CEULL);
+    assert(!ok);
+}
 
-            testMetricsIdenticalImages();
-            std::cout << "SUCCESS: Identical images metrics test passed\n";
-            testMetricsSingleBitFlip();
-            std::cout << "SUCCESS: Single bit flip metrics test passed\n";
-            testMetricsChiSquare();
-            std::cout << "SUCCESS: Chi-square metrics test passed\n";
-            std::cout << "\n";
+void testSequentialLsbRejectsOversized() {
+    const int width = 8, height = 8, channels = 1;
+    std::vector<uint8_t> image(static_cast<size_t>(width * height), 128);
+    std::string secret("a");
+    assert(!stego::StegoEngine::embedSequentialLsb(image.data(), width, height, channels, asBytes(secret)));
+}
 
-            std::cout << "SUCCESS: All tests passed\n";
-            return 0;
+void testSequentialLsbChannelOrder() {
+    const int width = 20, height = 20, channels = 3;
+    std::vector<uint8_t> image(static_cast<size_t>(width * height * channels), 128);
+    std::string secret = "edge";
+    assert(stego::StegoEngine::embedSequentialLsb(image.data(), width, height, channels, asBytes(secret)));
+    std::vector<uint8_t> extracted;
+    assert(stego::StegoEngine::extractSequentialLsb(image.data(), width, height, channels, extracted));
+    assert(std::string(extracted.begin(), extracted.end()) == secret);
+    auto packed = stego::PayloadProtocol::pack(asBytes(secret));
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            for (int c = 0; c < channels; ++c) {
+                size_t i = (y * width + x) * channels + c;
+                if (i < 160) {
+                    assert((image[i] & 1) == ((packed[i / 8] >> (7 - i % 8)) & 1));
+                } else {
+                    assert(image[static_cast<size_t>(y * width * channels + x * channels + c)] == 128);
+                }
+            }
         }
-        default:
-            break;
+    }
+}
+
+void testSequentialLsbRejectsPlainImage() {
+    const int width = 32, height = 32, channels = 1;
+    std::vector<uint8_t> image(static_cast<size_t>(width * height), 128);
+    std::vector<uint8_t> extracted;
+    assert(!stego::StegoEngine::extractSequentialLsb(image.data(), width, height, channels, extracted));
+}
+
+int main(int argc, char* argv[]) {
+    if (argc == 1) {
+        test_payload_protocol();
+        std::cout << "SUCCESS: Payload protocol test passed\n\n";
+        testFlatField();
+        std::cout << "SUCCESS: Flat field test passed\n";
+        testStepEdge();
+        std::cout << "SUCCESS: Step edge test passed\n";
+        testLsDoesNotChangeMap();
+        std::cout << "SUCCESS: LS does not change map test passed\n";
+        testMsbRemovesStrongEdges();
+        std::cout << "SUCCESS: MSB removes strong edges test passed\n";
+        testMidRangeCheck();
+        std::cout << "SUCCESS: Mid range check test passed\n";
+        std::cout << "\n";
+
+        testEmbedRoundtrip();
+        std::cout << "SUCCESS: Embed roundtrip test passed\n";
+        testExtractRejectsWrongKey();
+        std::cout << "SUCCESS: Extract rejects wrong key test passed\n";
+        testEmbedRejectsOversizedPayload();
+        std::cout << "SUCCESS: Embed rejects oversized payload test passed\n";
+        testEmbedKeepsCapacityMap();
+        std::cout << "SUCCESS: Embed keeps capacity map test passed\n";
+        testEmbedRejectsFlatField();
+        std::cout << "SUCCESS: Embed rejects flat field test passed\n";
+        testMixedDepthTailRoundtrip();
+        std::cout << "SUCCESS: Mixed depth tail roundtrip test passed\n";
+        testEmbedRoundtripSentence();
+        std::cout << "SUCCESS: Embed roundtrip sentence test passed\n";
+        std::cout << "\n";
+
+        testMetricsIdenticalImages();
+        std::cout << "SUCCESS: Identical images metrics test passed\n";
+        testMetricsSingleBitFlip();
+        std::cout << "SUCCESS: Single bit flip metrics test passed\n";
+        testMetricsChiSquare();
+        std::cout << "SUCCESS: Chi-square metrics test passed\n";
+        std::cout << "\n";
+
+        testSequentialLsbRoundtrip();
+        std::cout << "SUCCESS: Sequential LSB roundtrip test passed\n";
+        testSequentialLsbRejectsOversized();
+        std::cout << "SUCCESS: Sequential LSB rejects oversized test passed\n";
+        testSequentialLsbChannelOrder();
+        std::cout << "SUCCESS: Sequential LSB channel order test passed\n";
+        testSequentialLsbRejectsPlainImage();
+        std::cout << "SUCCESS: Sequential LSB rejects plain image test passed\n";
+        std::cout << "\n";
+
+        std::cout << "SUCCESS: All tests passed\n";
+        return 0;
     }
 
     std::string command = argv[1];
